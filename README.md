@@ -30,24 +30,17 @@ mark them as done.
 
 Prerequisites: [Rust and Cargo](https://rustup.rs/)
 
-1. Clone the repository:
+Install globally via cargo:
 
-   ```bash
-   git clone https://github.com/illustriousivan/task_cli.git
-   cd task_cli
-   ```
+  ```bash
+  cargo install task_cli --git https://github.com/illustriousivan/task_cli.git
+  ```
 
-2. Build the project:
+Uninstall:
 
-   ```bash
-   cargo build --release
-   ```
-
-3. Run the CLI:
-
-   ```bash
-   ./target/release/task_cli
-   ```
+  ```bash
+  cargo uninstall task_cli
+  ```
 
 ## 📖 Usage Examples
 
