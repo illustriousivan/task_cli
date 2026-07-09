@@ -3,7 +3,7 @@ mod commands;
 pub use commands::Commands;
 
 use clap::Parser;
-use std::io::{self, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use task_cli::core::status::parse_status;
 use task_cli::core::tasks::Status;
 use task_cli::storage::{Storage, StorageError};
@@ -32,11 +32,17 @@ impl From<StorageError> for AppError {
 
 pub struct App {
     storage: Box<dyn Storage<Error = StorageError>>,
+    io_read: BufReader<Box<dyn Read>>,
+    io_write: Box<dyn Write>,
 }
 
 impl App {
-    pub fn new(storage: Box<dyn Storage<Error = StorageError>>) -> Self {
-        App { storage }
+    pub fn new(storage: Box<dyn Storage<Error = StorageError>>, read: Box<dyn Read>, write: Box<dyn Write>) -> Self {
+        App {
+            storage,
+            io_read: BufReader::new(read),
+            io_write: write,
+        }
     }
 
     pub fn dispatch(&mut self, command: Commands) -> Result<(), AppError> {
@@ -133,7 +139,7 @@ impl App {
                         }
                     );
 
-                    match io::stdout().flush() {
+                    match self.io_write.as_mut().flush() {
                         Ok(_) => {}
                         Err(_) => {
                             println!("Operation cancelled due to I/O error.");
@@ -142,7 +148,7 @@ impl App {
                     };
 
                     let mut input = String::new();
-                    match io::stdin().read_line(&mut input) {
+                    match self.io_read.read_line(&mut input) {
                         Ok(_) => input.trim().to_lowercase() == "y",
                         Err(_) => {
                             println!("Operation cancelled due to I/O error.");
@@ -172,11 +178,64 @@ impl App {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::io;
     use std::rc::Rc;
 
     use super::*;
     use task_cli::core::tasks::{Status, Task};
     use task_cli::storage::StorageError;
+
+    pub mod mocks {
+        use std::io;
+
+        pub struct MockRead {
+            data: Vec<String>,
+            index: usize,
+        }
+
+        impl MockRead {
+            pub fn new(data: Vec<&str>) -> Self {
+                MockRead {
+                    data: data.into_iter().map(String::from).collect(),
+                    index: 0,
+                }
+            }
+        }
+
+        impl io::Read for MockRead {
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
+                if self.index >= self.data.len() {
+                    return Ok(0);
+                }
+                let data = &self.data[self.index];
+                self.index += 1;
+                let to_copy = std::cmp::min(buf.len(), data.len());
+                buf[..to_copy].copy_from_slice(&data.as_bytes()[..to_copy]);
+                Ok(to_copy)
+            }
+        }
+
+        pub struct MockWrite {
+            buffer: Vec<u8>,
+        }
+
+        impl MockWrite {
+            pub fn new() -> Self {
+                MockWrite { buffer: Vec::new() }
+            }
+        }
+
+        impl io::Write for MockWrite {
+            fn write(&mut self, buf: &[u8]) -> Result<usize, io::Error> {
+                self.buffer.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> Result<(), io::Error> {
+                Ok(())
+            }
+        }
+    }
 
     pub struct MockStorage {
         tasks: Vec<Task>,
@@ -270,7 +329,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_creates_one_task() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Create {
             description: Some("Task".into()),
         };
@@ -288,7 +347,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_creates_sequential_id_tasks() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         for i in 1..=3 {
             let _result = app.dispatch(Commands::Create {
                 description: Some(format!("Task {}", i)),
@@ -301,7 +360,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_removes_one_task() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _result = app.dispatch(Commands::Create {
             description: Some("Remove me".into()),
         });
@@ -313,7 +372,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_trying_to_remove_from_empty_storage_returns_empty_storage_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Remove { id: 1 };
         let result = app.dispatch(command);
         assert!(result.is_err());
@@ -322,7 +381,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_trying_to_remove_invalid_id_returns_task_not_found_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _result = app.dispatch(Commands::Create {
             description: Some("Task".into()),
         });
@@ -334,7 +393,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_no_options_prints_nothing_changed() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Task".into()),
         });
@@ -349,7 +408,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_only_description_updates_description_preserves_status() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Original".into()),
         });
@@ -372,7 +431,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_only_status_updates_status_preserves_description() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Task".into()),
         });
@@ -395,7 +454,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_both_description_and_status_updates_both() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Original".into()),
         });
@@ -418,7 +477,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_invalid_status_returns_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Task".into()),
         });
@@ -433,7 +492,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_nonexistent_id_returns_task_not_found() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Task".into()),
         });
@@ -449,7 +508,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_update_empty_storage_returns_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Update {
             id: 1,
             description: Some("Updated".into()),
@@ -464,7 +523,7 @@ mod tests {
     fn app_dispatch_calls_storage_list_method() {
         let mock = MockStorage::new();
         let list_called_times = mock.list_called_times.clone();
-        let mut app = App::new(Box::new(mock));
+        let mut app = App::new(Box::new(mock), Box::new(io::stdin()), Box::new(io::stdout()));
         assert_eq!(*list_called_times.borrow(), 0);
         let result = app.dispatch(Commands::List {
             all: false,
@@ -476,7 +535,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_list_default_shows_todo_and_in_progress_but_not_done() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let _ = app.dispatch(Commands::Create {
             description: Some("Todo task".into()),
         });
@@ -490,7 +549,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_list_all_shows_everything() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::List {
             all: true,
             status: None,
@@ -501,7 +560,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_list_with_status_uses_list_by_status() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::List {
             all: false,
             status: Some("todo".into()),
@@ -512,7 +571,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_list_with_status_done_uses_list_by_status() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::List {
             all: false,
             status: Some("done".into()),
@@ -523,7 +582,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_create_empty_description_returns_invalid_description_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Create {
             description: Some("".into()),
         };
@@ -534,7 +593,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_create_whitespace_description_returns_invalid_description_error() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Create {
             description: Some("   ".into()),
         };
@@ -545,7 +604,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_create_without_args_prints_usage_message() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
         let command = Commands::Create { description: None };
         let result = app.dispatch(command);
         assert!(result.is_ok());
@@ -553,7 +612,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_removes_tasks() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
 
         // Create some tasks
         for desc in ["Task 1", "Task 2", "Task 3"] {
@@ -576,7 +635,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_done_marks_tasks_as_done() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
 
         for desc in ["Task 1", "Task 2"] {
             let _ = app.dispatch(Commands::Create {
@@ -601,7 +660,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_empty_storage_succeeds_silently() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
 
         let command = Commands::Clear {
             yes: true,
@@ -614,7 +673,7 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_done_empty_storage_succeeds_silently() {
-        let mut app = App::new(Box::new(MockStorage::new()));
+        let mut app = App::new(Box::new(MockStorage::new()), Box::new(io::stdin()), Box::new(io::stdout()));
 
         let command = Commands::Clear {
             yes: true,
@@ -623,5 +682,141 @@ mod tests {
         let result = app.dispatch(command);
 
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn app_dispatch_clear_all_with_y_input_proceeds() {
+        let mock_read = mocks::MockRead::new(vec!["y"]);
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mocks::MockWrite::new()),
+        );
+
+        for desc in ["Task 1", "Task 2"] {
+            let _ = app.dispatch(Commands::Create {
+                description: Some(desc.into()),
+            });
+        }
+
+        let command = Commands::Clear {
+            yes: false,
+            done: false,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 0);
+    }
+
+    #[test]
+    fn app_dispatch_clear_all_with_n_input_cancelled() {
+        let mock_read = mocks::MockRead::new(vec!["n"]);
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mocks::MockWrite::new()),
+        );
+
+        for desc in ["Task 1", "Task 2"] {
+            let _ = app.dispatch(Commands::Create {
+                description: Some(desc.into()),
+            });
+        }
+
+        assert_eq!(app.storage.list().len(), 2);
+
+        let command = Commands::Clear {
+            yes: false,
+            done: false,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 2);
+    }
+
+    #[test]
+    fn app_dispatch_clear_all_with_other_input_cancelled() {
+        let mock_read = mocks::MockRead::new(vec!["no"]);
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mocks::MockWrite::new()),
+        );
+
+        for desc in ["Task 1"] {
+            let _ = app.dispatch(Commands::Create {
+                description: Some(desc.into()),
+            });
+        }
+
+        assert_eq!(app.storage.list().len(), 1);
+
+        let command = Commands::Clear {
+            yes: false,
+            done: false,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 1);
+    }
+
+    #[test]
+    fn app_dispatch_clear_done_with_y_input_proceeds() {
+        let mock_read = mocks::MockRead::new(vec!["y"]);
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mocks::MockWrite::new()),
+        );
+
+        for desc in ["Task 1", "Task 2"] {
+            let _ = app.dispatch(Commands::Create {
+                description: Some(desc.into()),
+            });
+        }
+
+        assert_eq!(app.storage.list().len(), 2);
+
+        let command = Commands::Clear {
+            yes: false,
+            done: true,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 2);
+        for task in &app.storage.list() {
+            assert_eq!(task.status, Status::Done);
+        }
+    }
+
+    #[test]
+    fn app_dispatch_clear_all_with_io_read_error_cancelled() {
+        let mock_read = mocks::MockRead::new(vec![]);
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mocks::MockWrite::new()),
+        );
+
+        for desc in ["Task 1"] {
+            let _ = app.dispatch(Commands::Create {
+                description: Some(desc.into()),
+            });
+        }
+
+        assert_eq!(app.storage.list().len(), 1);
+
+        let command = Commands::Clear {
+            yes: false,
+            done: false,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 1);
     }
 }
