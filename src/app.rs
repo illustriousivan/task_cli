@@ -49,6 +49,10 @@ impl App {
         }
     }
 
+    fn flush_output(&mut self) {
+        let _ = self.io_write.as_mut().flush();
+    }
+
     pub fn dispatch(&mut self, command: Commands) -> Result<(), AppError> {
         match command {
             Commands::Create { description } => {
@@ -120,8 +124,9 @@ impl App {
                         Status::InProgress => "in progress",
                         Status::Done => "done",
                     };
-                    println!("{}: ({}) {}", task.id, status_str, task.description);
+                    let _ = writeln!(self.io_write, "{}: ({}) {}", task.id, status_str, task.description);
                 }
+                self.flush_output();
                 Ok(())
             }
             Commands::Clear { yes, done } => {
@@ -134,7 +139,7 @@ impl App {
                 let should_proceed = if yes {
                     true
                 } else {
-                    print!(
+                    let _ = write!(self.io_write,
                         "This will {} all tasks. Are you sure? (y/N): ",
                         if done {
                             "mark as done"
@@ -162,17 +167,18 @@ impl App {
                 };
 
                 if !should_proceed {
-                    println!("Operation cancelled.");
+                    let _ = writeln!(self.io_write, "Operation cancelled.");
                     return Ok(());
                 }
 
                 if done {
                     self.storage.done_all()?;
-                    println!("All tasks marked as done.");
+                    let _ = writeln!(self.io_write, "All tasks marked as done.");
                 } else {
                     self.storage.clear_all()?;
-                    println!("All tasks removed.");
+                    let _ = writeln!(self.io_write, "All tasks removed.");
                 }
+                self.flush_output();
                 Ok(())
             }
         }
