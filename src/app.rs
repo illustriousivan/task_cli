@@ -185,55 +185,51 @@ mod tests {
     use task_cli::core::tasks::{Status, Task};
     use task_cli::storage::StorageError;
 
-    pub mod mocks {
-        use std::io;
+    pub struct MockRead {
+        data: Vec<String>,
+        index: usize,
+    }
 
-        pub struct MockRead {
-            data: Vec<String>,
-            index: usize,
-        }
-
-        impl MockRead {
-            pub fn new(data: Vec<&str>) -> Self {
-                MockRead {
-                    data: data.into_iter().map(String::from).collect(),
-                    index: 0,
-                }
+    impl MockRead {
+        pub fn new(data: Vec<&str>) -> Self {
+            MockRead {
+                data: data.into_iter().map(String::from).collect(),
+                index: 0,
             }
         }
+    }
 
-        impl io::Read for MockRead {
-            fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
-                if self.index >= self.data.len() {
-                    return Ok(0);
-                }
-                let data = &self.data[self.index];
-                self.index += 1;
-                let to_copy = std::cmp::min(buf.len(), data.len());
-                buf[..to_copy].copy_from_slice(&data.as_bytes()[..to_copy]);
-                Ok(to_copy)
+    impl io::Read for MockRead {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
+            if self.index >= self.data.len() {
+                return Ok(0);
             }
+            let data = &self.data[self.index];
+            self.index += 1;
+            let to_copy = std::cmp::min(buf.len(), data.len());
+            buf[..to_copy].copy_from_slice(&data.as_bytes()[..to_copy]);
+            Ok(to_copy)
+        }
+    }
+
+    pub struct MockWrite {
+        buffer: Vec<u8>,
+    }
+
+    impl MockWrite {
+        pub fn new() -> Self {
+            MockWrite { buffer: Vec::new() }
+        }
+    }
+
+    impl io::Write for MockWrite {
+        fn write(&mut self, buf: &[u8]) -> Result<usize, io::Error> {
+            self.buffer.extend_from_slice(buf);
+            Ok(buf.len())
         }
 
-        pub struct MockWrite {
-            buffer: Vec<u8>,
-        }
-
-        impl MockWrite {
-            pub fn new() -> Self {
-                MockWrite { buffer: Vec::new() }
-            }
-        }
-
-        impl io::Write for MockWrite {
-            fn write(&mut self, buf: &[u8]) -> Result<usize, io::Error> {
-                self.buffer.extend_from_slice(buf);
-                Ok(buf.len())
-            }
-
-            fn flush(&mut self) -> Result<(), io::Error> {
-                Ok(())
-            }
+        fn flush(&mut self) -> Result<(), io::Error> {
+            Ok(())
         }
     }
 
@@ -686,11 +682,11 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_y_input_proceeds() {
-        let mock_read = mocks::MockRead::new(vec!["y"]);
+        let mock_read = MockRead::new(vec!["y"]);
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(mocks::MockWrite::new()),
+            Box::new(MockWrite::new()),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -711,11 +707,11 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_n_input_cancelled() {
-        let mock_read = mocks::MockRead::new(vec!["n"]);
+        let mock_read = MockRead::new(vec!["n"]);
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(mocks::MockWrite::new()),
+            Box::new(MockWrite::new()),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -738,11 +734,11 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_other_input_cancelled() {
-        let mock_read = mocks::MockRead::new(vec!["no"]);
+        let mock_read = MockRead::new(vec!["no"]);
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(mocks::MockWrite::new()),
+            Box::new(MockWrite::new()),
         );
 
         for desc in ["Task 1"] {
@@ -765,11 +761,11 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_done_with_y_input_proceeds() {
-        let mock_read = mocks::MockRead::new(vec!["y"]);
+        let mock_read = MockRead::new(vec!["y"]);
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(mocks::MockWrite::new()),
+            Box::new(MockWrite::new()),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -795,11 +791,11 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_with_io_read_error_cancelled() {
-        let mock_read = mocks::MockRead::new(vec![]);
+        let mock_read = MockRead::new(vec![]);
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(mocks::MockWrite::new()),
+            Box::new(MockWrite::new()),
         );
 
         for desc in ["Task 1"] {
