@@ -223,18 +223,19 @@ mod tests {
     }
 
     pub struct MockWrite {
-        buffer: Vec<u8>,
+        buffer: Rc<RefCell<Vec<u8>>>,
     }
 
     impl MockWrite {
         pub fn new() -> Self {
-            MockWrite { buffer: Vec::new() }
+            let buffer = Rc::new(RefCell::new(Vec::new()));
+            MockWrite { buffer }
         }
     }
 
     impl io::Write for MockWrite {
         fn write(&mut self, buf: &[u8]) -> Result<usize, io::Error> {
-            self.buffer.extend_from_slice(buf);
+            self.buffer.borrow_mut().extend_from_slice(buf);
             Ok(buf.len())
         }
 
@@ -655,6 +656,87 @@ mod tests {
     }
 
     #[test]
+    fn app_dispatch_list_shows_formatted_tasks() {
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(io::stdin()),
+            Box::new(mock_write),
+        );
+
+        let _ = app.dispatch(Commands::Create {
+            description: Some("Task 1".into()),
+        });
+        let _ = app.dispatch(Commands::Create {
+            description: Some("Task 2".into()),
+        });
+
+        let command = Commands::List {
+            all: true,
+            status: None,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(*buffer.borrow(), b"1: (to-do) Task 1\n2: (to-do) Task 2\n");
+    }
+
+    #[test]
+    fn app_dispatch_list_filters_out_done() {
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(io::stdin()),
+            Box::new(mock_write),
+        );
+
+        let _ = app.dispatch(Commands::Create {
+            description: Some("Todo task".into()),
+        });
+        let command = Commands::Update {
+            id: 1,
+            description: None,
+            status: Some("done".into()),
+        };
+        let _ = app.dispatch(command);
+
+        let _ = app.dispatch(Commands::Create {
+            description: Some("Another task".into()),
+        });
+
+        let command = Commands::List {
+            all: false,
+            status: None,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(*buffer.borrow(), b"2: (to-do) Another task\n");
+    }
+
+    #[test]
+    fn app_dispatch_list_empty_does_not_output() {
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(io::stdin()),
+            Box::new(mock_write),
+        );
+
+        let command = Commands::List {
+            all: false,
+            status: None,
+        };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(*buffer.borrow(), b"");
+    }
+
+    #[test]
     fn app_dispatch_create_empty_description_returns_invalid_description_error() {
         let mut app = App::new(
             Box::new(MockStorage::new()),
@@ -698,10 +780,12 @@ mod tests {
 
     #[test]
     fn app_dispatch_clear_all_removes_tasks() {
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(io::stdin()),
-            Box::new(io::stdout()),
+            Box::new(mock_write),
         );
 
         // Create some tasks
@@ -721,14 +805,17 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 0);
+        assert_eq!(*buffer.borrow(), b"All tasks removed.\n");
     }
 
     #[test]
     fn app_dispatch_clear_all_with_done_marks_tasks_as_done() {
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(io::stdin()),
-            Box::new(io::stdout()),
+            Box::new(mock_write),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -750,6 +837,7 @@ mod tests {
         for task in &app.storage.list() {
             assert_eq!(task.status, Status::Done);
         }
+        assert_eq!(*buffer.borrow(), b"All tasks marked as done.\n");
     }
 
     #[test]
@@ -789,10 +877,12 @@ mod tests {
     #[test]
     fn app_dispatch_clear_all_with_y_input_proceeds() {
         let mock_read = MockRead::new(vec!["y"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(MockWrite::new()),
+            Box::new(mock_write),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -809,15 +899,19 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 0);
+        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): All tasks removed.\n";
+        assert_eq!(*buffer.borrow(), expected);
     }
 
     #[test]
     fn app_dispatch_clear_all_with_n_input_cancelled() {
         let mock_read = MockRead::new(vec!["n"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(MockWrite::new()),
+            Box::new(mock_write),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -836,15 +930,19 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 2);
+        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): Operation cancelled.\n";
+        assert_eq!(*buffer.borrow(), expected);
     }
 
     #[test]
     fn app_dispatch_clear_all_with_other_input_cancelled() {
         let mock_read = MockRead::new(vec!["no"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(MockWrite::new()),
+            Box::new(mock_write),
         );
 
         let _ = app.dispatch(Commands::Create {
@@ -861,15 +959,19 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 1);
+        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): Operation cancelled.\n";
+        assert_eq!(*buffer.borrow(), expected);
     }
 
     #[test]
     fn app_dispatch_clear_done_with_y_input_proceeds() {
         let mock_read = MockRead::new(vec!["y"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
         let mut app = App::new(
             Box::new(MockStorage::new()),
             Box::new(mock_read),
-            Box::new(MockWrite::new()),
+            Box::new(mock_write),
         );
 
         for desc in ["Task 1", "Task 2"] {
@@ -891,6 +993,8 @@ mod tests {
         for task in &app.storage.list() {
             assert_eq!(task.status, Status::Done);
         }
+        let expected = b"This will mark as done all tasks. Are you sure? (y/N): All tasks marked as done.\n";
+        assert_eq!(*buffer.borrow(), expected);
     }
 
     #[test]
