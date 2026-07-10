@@ -151,7 +151,7 @@ impl App {
                     match self.io_write.as_mut().flush() {
                         Ok(_) => {}
                         Err(_) => {
-                            println!("Operation cancelled due to I/O error.");
+                            eprintln!("Operation cancelled due to I/O error.");
                             return Ok(());
                         }
                     };
@@ -160,7 +160,7 @@ impl App {
                     match self.io_read.read_line(&mut input) {
                         Ok(_) => input.trim().to_lowercase() == "y",
                         Err(_) => {
-                            println!("Operation cancelled due to I/O error.");
+                            eprintln!("Operation cancelled due to I/O error.");
                             return Ok(());
                         }
                     }
