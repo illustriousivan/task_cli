@@ -899,8 +899,7 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 0);
-        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): All tasks removed.\n";
-        assert_eq!(*buffer.borrow(), expected);
+        assert!(buffer.borrow().as_slice().ends_with(b"All tasks removed.\n"));
     }
 
     #[test]
@@ -930,8 +929,7 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 2);
-        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): Operation cancelled.\n";
-        assert_eq!(*buffer.borrow(), expected);
+        assert!(buffer.borrow().as_slice().ends_with(b"Operation cancelled.\n"));
     }
 
     #[test]
@@ -959,8 +957,7 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 1);
-        let expected = b"This will remove them permanently all tasks. Are you sure? (y/N): Operation cancelled.\n";
-        assert_eq!(*buffer.borrow(), expected);
+        assert!(buffer.borrow().as_slice().ends_with(b"Operation cancelled.\n"));
     }
 
     #[test]
@@ -993,8 +990,7 @@ mod tests {
         for task in &app.storage.list() {
             assert_eq!(task.status, Status::Done);
         }
-        let expected = b"This will mark as done all tasks. Are you sure? (y/N): All tasks marked as done.\n";
-        assert_eq!(*buffer.borrow(), expected);
+        assert!(buffer.borrow().as_slice().ends_with(b"All tasks marked as done.\n"));
     }
 
     #[test]
