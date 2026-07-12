@@ -5,7 +5,7 @@ pub enum Commands {
     /// Create a new task with description
     #[command(name = "create")]
     Create {
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         description: Option<String>,
     },
 
@@ -17,29 +17,29 @@ pub enum Commands {
     #[command(name = "update")]
     Update {
         id: u32,
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         description: Option<String>,
-        #[arg(long)]
+        #[arg(long, short = 's')]
         status: Option<String>,
     },
 
     /// List all tasks
     #[command(name = "list")]
     List {
-        #[arg(long)]
+        #[arg(long, short = 'a')]
         all: bool,
 
-        #[arg(long)]
+        #[arg(long, short = 's')]
         status: Option<String>,
     },
 
     /// Clear all tasks or mark them as done
     #[command(name = "clear")]
     Clear {
-        #[arg(long)]
+        #[arg(long, short = 'y')]
         yes: bool,
 
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         done: bool,
     },
 }
