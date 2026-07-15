@@ -58,9 +58,66 @@ impl App {
             Commands::Create { description } => {
                 let desc = match description {
                     None => {
-                        eprintln!("Nothing has changed.");
-                        eprintln!("Usage: create --description \"text\"");
-                        return Ok(());
+                        let _ = write!(self.io_write, "Description: ");
+                        match self.io_write.as_mut().flush() {
+                            Ok(_) => {}
+                            Err(_) => {
+                                eprintln!("Operation cancelled due to I/O error.");
+                                return Ok(());
+                            }
+                        };
+
+                        let mut input = String::new();
+                        match self.io_read.read_line(&mut input) {
+                            Ok(n) if n == 0 => {
+                                eprintln!("Operation cancelled.");
+                                return Ok(());
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                eprintln!("Operation cancelled due to I/O error.");
+                                return Ok(());
+                            }
+                        };
+
+                        let desc = input.trim().to_string();
+                        if desc.is_empty() {
+                            let _ = writeln!(self.io_write, "Empty description not allowed.");
+                            let _ = writeln!(self.io_write, "Operation cancelled.");
+                            self.flush_output();
+                            return Ok(());
+                        }
+
+                        let _ = write!(self.io_write, "Create task '{}'? (Y/n): ", desc);
+                        match self.io_write.as_mut().flush() {
+                            Ok(_) => {}
+                            Err(_) => {
+                                eprintln!("Operation cancelled due to I/O error.");
+                                return Ok(());
+                            }
+                        };
+
+                        let mut confirm = String::new();
+                        match self.io_read.read_line(&mut confirm) {
+                            Ok(n) if n == 0 => {
+                                let _ = writeln!(self.io_write, "Create task '{}'.", desc);
+                                self.storage.create(desc)?;
+                                return Ok(());
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                eprintln!("Operation cancelled due to I/O error.");
+                                return Ok(());
+                            }
+                        };
+
+                        if confirm.trim().to_lowercase() != "y" && confirm.trim() != "" {
+                            let _ = writeln!(self.io_write, "Operation cancelled.");
+                            self.flush_output();
+                            return Ok(());
+                        }
+
+                        desc
                     }
                     Some(s) if s.trim().is_empty() => return Err(AppError::InvalidDescription),
                     Some(s) => s,
@@ -1016,5 +1073,109 @@ mod tests {
 
         assert!(result.is_ok());
         assert_eq!(app.storage.list().len(), 1);
+    }
+
+    #[test]
+    fn app_dispatch_create_interactive_empty_description_shows_warning_and_cancelled() {
+        let mock_read = MockRead::new(vec!["\n"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mock_write),
+        );
+
+        let command = Commands::Create { description: None };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 0);
+        let buf = buffer.borrow();
+        let output = std::str::from_utf8(&*buf).unwrap();
+        assert!(output.contains("Empty description not allowed"));
+        assert!(output.contains("Operation cancelled"));
+    }
+
+    #[test]
+    fn app_dispatch_create_interactive_whitespace_description_shows_warning_and_cancelled() {
+        let mock_read = MockRead::new(vec!["   \n"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mock_write),
+        );
+
+        let command = Commands::Create { description: None };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 0);
+        let buf = buffer.borrow();
+        let output = std::str::from_utf8(&*buf).unwrap();
+        assert!(output.contains("Empty description not allowed"));
+        assert!(output.contains("Operation cancelled"));
+    }
+
+    #[test]
+    fn app_dispatch_create_interactive_valid_description_with_y_creates_task() {
+        let mock_read = MockRead::new(vec!["My task\n", "y\n"]);
+        let _mock_write = MockWrite::new();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(io::stdout()),
+        );
+
+        let command = Commands::Create { description: None };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 1);
+        assert_eq!(app.storage.list()[0].description, "My task");
+    }
+
+    #[test]
+    fn app_dispatch_create_interactive_valid_description_with_n_cancelled() {
+        let mock_read = MockRead::new(vec!["My task\n", "n\n"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mock_write),
+        );
+
+        let command = Commands::Create { description: None };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 0);
+        let buf = buffer.borrow();
+        let output = std::str::from_utf8(&*buf).unwrap();
+        assert!(output.contains("Operation cancelled"));
+    }
+
+    #[test]
+    fn app_dispatch_create_interactive_valid_description_with_other_input_cancelled() {
+        let mock_read = MockRead::new(vec!["My task\n", "no\n"]);
+        let mock_write = MockWrite::new();
+        let buffer = mock_write.buffer.clone();
+        let mut app = App::new(
+            Box::new(MockStorage::new()),
+            Box::new(mock_read),
+            Box::new(mock_write),
+        );
+
+        let command = Commands::Create { description: None };
+        let result = app.dispatch(command);
+
+        assert!(result.is_ok());
+        assert_eq!(app.storage.list().len(), 0);
+        let buf = buffer.borrow();
+        let output = std::str::from_utf8(&*buf).unwrap();
+        assert!(output.contains("Operation cancelled"));
     }
 }
