@@ -7,7 +7,7 @@ storage system.
 
 ## 🚀 Features
 
-- **Create Tasks**: Add new tasks with custom descriptions.
+- **Create Tasks**: Add new tasks with custom descriptions, or run `task_cli create` without flags for an interactive prompt.
 - **List Tasks**: View tasks filtered by status, or show all tasks with `--all`.
 Default shows only Todo and InProgress tasks.
 - **Update Tasks**: Modify existing tasks by description, status, or both
@@ -48,6 +48,13 @@ Uninstall:
 
   ```bash
   task_cli create --description "Finish the portfolio project"
+  ```
+
+- **Create a task interactively**:
+
+  ```bash
+  task_cli create
+  # Prompts: Description: ... Create task 'X'? (Y/n):
   ```
 
 - **List all tasks**:
